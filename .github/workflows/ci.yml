@@ -26,7 +26,7 @@ jobs:
   # Job 1: Lint and Format Check (runs in parallel with build)
   lint:
     name: App - Lint & Format
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -63,7 +63,7 @@ jobs:
   # Job 2: Build (runs in parallel with lint)
   build:
     name: App - Build
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
