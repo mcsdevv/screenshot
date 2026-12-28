@@ -1,0 +1,63 @@
+# Production publish for screenshot.mcs.dev: a green merge to main
+# that touches docs/ builds the static export and publishes it
+# over this repo's deploy socket (infra runbooks/screenshot.md,
+# runbooks/ci-runners.md). The ci-deploy-main pool is main-only
+# (the scheduler mints it solely for main-push jobs): that pool,
+# not the sha check, is the trust boundary for publishing, because
+# a tarball's contents are not bound to its sha. The pool mounts
+# only the socket (`ci-deploy` on PATH) — no SSH key or other
+# long-lived credential exists in this job. The host daemon gates
+# on the sha being reachable from main, then runs infra's
+# scripts/install-site with the tarball on stdin; install-site's
+# checks refuse an incomplete build and the previous release stays
+# live. Manual fallback: the tar-over-SSH command in infra
+# runbooks/screenshot.md. No build-time env var: this export
+# contains no beacon, so nothing is baked in.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  contents: read
+
+# Publishes must land in merge order, never parallel or cancelled.
+concurrency:
+  group: deploy-screenshot
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and publish screenshot.mcs.dev
+    runs-on: [self-hosted, linux, infra-ci, ci-deploy-main]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Same toolchain as docs.yml (pnpm 9, Node 20): the docs
+      # lockfile is pnpm 9's, so the publish build must not drift
+      # from the build that already proves the export.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 9
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: cd docs && pnpm install --frozen-lockfile
+
+      - name: Build the static export
+        run: cd docs && pnpm build
+
+      - name: Publish over the deploy socket
+        run: |
+          COPYFILE_DISABLE=1 tar --no-xattrs -C docs/out -czf - . \
+            | ci-deploy deploy-site "${{ github.sha }}"
