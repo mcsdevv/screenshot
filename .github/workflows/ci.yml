@@ -16,7 +16,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Cancel superseded PR runs only; never cancel main/develop runs.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   SCHEME: ScreenCapture
@@ -27,6 +28,7 @@ jobs:
   lint:
     name: App - Lint & Format
     runs-on: macos-15
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,16 +56,21 @@ jobs:
       - name: Link SwiftFormat
         run: brew link --overwrite swiftformat
 
-      - name: Run SwiftLint
-        run: swiftlint lint --lenient --reporter github-actions-logging
-
-      - name: Run SwiftFormat (check mode)
-        run: swiftformat . --lint || true
+      - name: Run SwiftLint & SwiftFormat (parallel)
+        run: |
+          swiftlint lint --lenient --reporter github-actions-logging &
+          lint_pid=$!
+          swiftformat . --lint &
+          fmt_pid=$!
+          lint_rc=0; wait $lint_pid || lint_rc=$?
+          wait $fmt_pid || true
+          exit $lint_rc
 
   # Job 2: Build (runs in parallel with lint)
   build:
     name: App - Build
     runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -102,6 +109,7 @@ jobs:
   ci-complete:
     name: App - CI Complete
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     needs: [lint, build]
     if: always()
     steps:
