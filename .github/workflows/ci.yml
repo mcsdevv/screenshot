@@ -30,7 +30,7 @@ jobs:
   # starve. One job needs one runner assignment; lint still fails fast.
   app:
     name: App - Lint, Format & Build
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 30
     steps:
       - name: Checkout
