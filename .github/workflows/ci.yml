@@ -27,7 +27,7 @@ jobs:
   # Job 1: Lint and Format Check (runs in parallel with build)
   lint:
     name: App - Lint & Format
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -69,7 +69,7 @@ jobs:
   # Job 2: Build (runs in parallel with lint)
   build:
     name: App - Build
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -105,21 +105,35 @@ jobs:
           name: build-log
           path: build.log
 
+  # Guard: macos-15 queues past the ~15m queued-job cancellation (see
+  # scripts/check-ci-runners.sh); fail fast instead of waiting it out.
+  labels:
+    name: App - Runner Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Reject the queued-out macos-15 label
+        run: scripts/check-ci-runners.sh
+
   # Final status check - all jobs must pass
   ci-complete:
     name: App - CI Complete
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [lint, build]
+    needs: [lint, build, labels]
     if: always()
     steps:
       - name: Check all jobs passed
         run: |
           if [[ "${{ needs.lint.result }}" != "success" ]] ||
-             [[ "${{ needs.build.result }}" != "success" ]]; then
+             [[ "${{ needs.build.result }}" != "success" ]] ||
+             [[ "${{ needs.labels.result }}" != "success" ]]; then
             echo "One or more jobs failed"
             echo "lint: ${{ needs.lint.result }}"
             echo "build: ${{ needs.build.result }}"
+            echo "labels: ${{ needs.labels.result }}"
             exit 1
           fi
           echo "All CI jobs passed!"
