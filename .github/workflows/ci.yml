@@ -24,11 +24,14 @@ env:
   PROJECT: ScreenCapture.xcodeproj
 
 jobs:
-  # Job 1: Lint and Format Check (runs in parallel with build)
-  lint:
-    name: App - Lint & Format
-    runs-on: macos-15
-    timeout-minutes: 10
+  # One macOS job for lint+build: the macOS pool assigns a second parallel
+  # runner only after ~5m or never (queued jobs are cancelled at ~15m;
+  # main runs 52176100674 and 52309533744), so parallel lint/build jobs
+  # starve. One job needs one runner assignment; lint still fails fast.
+  app:
+    name: App - Lint, Format & Build
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,15 +69,6 @@ jobs:
           wait $fmt_pid || true
           exit $lint_rc
 
-  # Job 2: Build (runs in parallel with lint)
-  build:
-    name: App - Build
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_15.2.app || sudo xcode-select -s /Applications/Xcode.app
 
@@ -105,21 +99,33 @@ jobs:
           name: build-log
           path: build.log
 
+  # Guard: macos-15 queues past the ~15m queued-job cancellation (see
+  # scripts/check-ci-runners.sh); fail fast instead of waiting it out.
+  labels:
+    name: App - Runner Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Reject the queued-out macos-15 label
+        run: scripts/check-ci-runners.sh
+
   # Final status check - all jobs must pass
   ci-complete:
     name: App - CI Complete
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [lint, build]
+    needs: [app, labels]
     if: always()
     steps:
       - name: Check all jobs passed
         run: |
-          if [[ "${{ needs.lint.result }}" != "success" ]] ||
-             [[ "${{ needs.build.result }}" != "success" ]]; then
+          if [[ "${{ needs.app.result }}" != "success" ]] ||
+             [[ "${{ needs.labels.result }}" != "success" ]]; then
             echo "One or more jobs failed"
-            echo "lint: ${{ needs.lint.result }}"
-            echo "build: ${{ needs.build.result }}"
+            echo "app: ${{ needs.app.result }}"
+            echo "labels: ${{ needs.labels.result }}"
             exit 1
           fi
           echo "All CI jobs passed!"
